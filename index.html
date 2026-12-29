@@ -1486,13 +1486,78 @@
             renderOwnerDashboard();
             showToast('Produk dihapus.');
         }
+let sbClient = null;
+function getSupabaseClient() {
+  const url = (localStorage.getItem('tn_supabase_url') || 'https://vexvawbhfgzdvtzrsztl.supabase.co').trim();
+  const key = (localStorage.getItem('tn_supabase_key') || 'sb_publishable_ldZ8sFb7B7TDCPfRljLFyg_LwcA8ns8').trim();
+  if (!window.supabase || !url || !key) return null;
+  if (!sbClient) {
+    sbClient = window.supabase.createClient(url, key);
+  }
+  return sbClient;
+}
 
-        function saveSupabaseConfig() {
-            const url = document.getElementById('sb-url').value.trim();
-            const key = document.getElementById('sb-key').value.trim();
-            localStorage.setItem('tn_supabase_url', url);
-            localStorage.setItem('tn_supabase_key', key);
-            showToast('Konfigurasi Supabase disimpan!', 'success');
+async function saveSupabaseConfig() {
+  const urlInput = document.getElementById('sb-url')?.value.trim();
+  const keyInput = document.getElementById('sb-key')?.value.trim();
+  const url = urlInput || 'https://vexvawbhfgzdvtzrsztl.supabase.co';
+  const key = keyInput || 'sb_publishable_ldZ8sFb7B7TDCPfRljLFyg_LwcA8ns8';
+
+  localStorage.setItem('tn_supabase_url', url);
+  localStorage.setItem('tn_supabase_key', key);
+  sbClient = null;
+
+  const client = getSupabaseClient();
+  if (!client) {
+    showToast('SDK Supabase belum termuat.', 'error');
+    return;
+  }
+
+  const { error } = await client.from('products').select('id').limit(1);
+  if (error) {
+    showToast('Koneksi Supabase gagal: ' + error.message, 'error');
+    return;
+  }
+
+  await pullFromSupabase();
+  showToast('Terhubung ke Supabase & data disinkronkan!', 'success');
+}
+
+async function pullFromSupabase() {
+  const client = getSupabaseClient();
+  if (!client) return;
+
+  const [prodRes, catRes, ordRes] = await Promise.all([
+    client.from('products').select('*'),
+    client.from('categories').select('*'),
+    client.from('orders').select('*')
+  ]);
+
+  if (!prodRes.error && Array.isArray(prodRes.data) && prodRes.data.length) {
+    state.products = prodRes.data;
+  }
+  if (!catRes.error && Array.isArray(catRes.data) && catRes.data.length) {
+    state.categories = catRes.data;
+  }
+  if (!ordRes.error && Array.isArray(ordRes.data)) {
+    state.orders = ordRes.data;
+  }
+
+  saveState();
+  if (typeof renderCategories === 'function') renderCategories();
+  if (typeof renderProducts === 'function') renderProducts();
+  if (typeof renderOwnerDashboard === 'function') renderOwnerDashboard();
+}
+
+async function syncProductRow(product) {
+  const client = getSupabaseClient();
+  if (!client || !product) return;
+  const { error } = await client.from('products').upsert(product, { onConflict: 'id' });
+  if (error) {
+    console.error('Gagal sync produk:', error);
+    showToast('Gagal simpan ke Supabase: ' + error.message, 'error');
+  }
+}
         }
 
         // ==========================================
